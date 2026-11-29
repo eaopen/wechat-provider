@@ -10,6 +10,7 @@ import stat
 import struct
 from pathlib import Path
 
+from .greenbubbles_reader import READER_ERROR_CODES
 from .models import AdapterUnavailable
 from .native_export import IPC_ERROR_CODES
 
@@ -130,7 +131,7 @@ def handle(connection, service):
             text = str(error)
             code = text if text in IPC_ERROR_CODES else 'invalid_argument'
         elif isinstance(error, AdapterUnavailable):
-            code = 'reader_unavailable'
+            code = str(error) if str(error) in READER_ERROR_CODES else 'reader_unavailable'
         else:
             code = 'provider_ipc_failed'
         try:

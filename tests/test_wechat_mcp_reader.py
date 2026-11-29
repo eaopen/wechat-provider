@@ -29,6 +29,7 @@ class WorkerTest(unittest.TestCase):
                 open_adapter = Mock(return_value=object())
                 load_config = Mock(return_value=config)
                 modules = {
+                    'wechat_bridge.core.errors': types.SimpleNamespace(BridgeError=RuntimeError),
                     'wechat_bridge.core.config': types.SimpleNamespace(load_config=load_config),
                     'wechat_bridge.adapters.wechat_4_1': types.SimpleNamespace(
                         open_adapter=open_adapter, ADAPTER_VERSION=version),
@@ -47,6 +48,19 @@ class WorkerTest(unittest.TestCase):
                 else:
                     self.assertEqual(code, 0)
                     open_adapter.assert_called_once_with(config)
+
+    def test_session_activity_compares_only_observed_times(self):
+        from unittest.mock import MagicMock
+
+        from wechat_provider.wechat_mcp_worker import session_head_is_newer
+        adapter = MagicMock()
+        tx = adapter._open.return_value.__enter__.return_value.transaction.return_value.__enter__.return_value
+        tx.query.return_value = [{"last_timestamp": 15}]
+        self.assertTrue(session_head_is_newer(adapter, "chat", []))
+        self.assertTrue(session_head_is_newer(adapter, "chat", [{"createdAtUnix": 12}]))
+        self.assertFalse(session_head_is_newer(adapter, "chat", [{"createdAtUnix": 15}]))
+        tx.query.return_value = []
+        self.assertFalse(session_head_is_newer(adapter, "chat", []))
 
     def test_cursor_binds_account_operation_chat_and_search(self):
         binding = ['source', 'messages.list', 'chat', None]

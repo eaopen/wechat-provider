@@ -130,6 +130,20 @@ def query(adapter, operation, limit, conversation_id=None, cursor=None, search=N
                     encode_cursor(binding, keys[limit-1]) if more else None)
 
 
+def session_head_is_newer(adapter, conversation_id, items):
+    # Only compare the first message page. Later pages are historical by design.
+    relative = "session/session.db"
+    schema = adapter._schemas[relative].table("SessionTable")
+    if not schema.has({"last_timestamp": "INTEGER"}):
+        return False
+    username = adapter.conversation(conversation_id).source_username
+    with adapter._open(relative) as reader, reader.transaction() as tx:
+        rows = tx.query("SELECT last_timestamp FROM SessionTable WHERE username=? LIMIT 1",
+                        (username,), max_rows=1)
+    newest = max((item["createdAtUnix"] for item in items), default=0)
+    return bool(rows and type(rows[0]["last_timestamp"]) is int and rows[0]["last_timestamp"] > newest)
+
+
 def envelope(identity, operation, items, more, cursor):
     from wechat_bridge.core.clock import now_utc
     return {'schema': 'wechat-provider.query.v1', 'formatVersion': 1, 'operation': operation,
@@ -158,6 +172,7 @@ def main():
         if ADAPTER_VERSION not in (
             'wechat-4.1.15-270102-270135-v2',
             'wechat-4.1.15-4.2.0-270102-270135-270350-v3',
+            'wechat-4.2.1-270604-v4',
         ) or not 1 <= args.limit <= 100:
             raise ValueError()
         state = Path(args.state_dir)
@@ -174,8 +189,26 @@ def main():
         import os
         with os.scandir(config.account_root / 'db_storage') as entries:
             next(entries, None)
-        adapter = open_adapter(config)
-        print(json.dumps(query(adapter, operation, args.limit, args.conversation, args.cursor, search)))
+        from wechat_bridge.core.errors import BridgeError
+        try:
+            if ADAPTER_VERSION == "wechat-4.2.1-270604-v4":
+                adapter = open_adapter(config, allow_missing_message_shards=True)
+            else:
+                adapter = open_adapter(config)
+        except BridgeError as error:
+            if error.code not in ("unsupported_build", "unsupported_schema", "key_coverage_incomplete"):
+                raise
+            print(json.dumps({"error": error.code}))
+            return 1
+        result = query(adapter, operation, args.limit, args.conversation, args.cursor, search)
+        if ADAPTER_VERSION == "wechat-4.2.1-270604-v4" and not adapter.coverage.ready:
+            result["warnings"].append({"code": "partial_message_shards",
+                                       "message": "Messages cover only verified local shards."})
+            if (operation == "messages.list" and args.cursor is None
+                    and session_head_is_newer(adapter, args.conversation, result["items"])):
+                result["warnings"].append({"code": "session_head_newer",
+                                           "message": "Session activity is newer than the readable messages."})
+        print(json.dumps(result))
     except PermissionError:
         print('{"error":"source_access_denied"}')
         return 1

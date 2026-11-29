@@ -81,6 +81,18 @@ class IPCTest(unittest.TestCase):
             finally:
                 t.join(2)
 
+    def test_reader_diagnostics_are_allowlisted(self):
+        class Service:
+            def list_chats(self):
+                raise AdapterUnavailable(reason)
+
+        for reason in ('unsupported_build', 'unsupported_schema', 'key_coverage_incomplete',
+                       'unsupported_build /private/path'):
+            with self.subTest(reason=reason):
+                result, _ = self.exchange({'version': 1, 'method': 'list_chats'}, svc=Service())
+                expected = 'reader_unavailable' if ' ' in reason else reason
+                self.assertEqual(result, {'ok': False, 'error': expected})
+
     def test_error_codes_are_stable_and_non_reflective(self):
         class Service:
             def status(self):

@@ -10,6 +10,8 @@ from pathlib import Path
 
 from .models import AdapterUnavailable
 
+READER_ERROR_CODES = frozenset(("source_access_denied", "unsupported_build", "unsupported_schema", "key_coverage_incomplete"))
+
 MAX_OUTPUT = 8 * 1024 * 1024
 
 
@@ -70,8 +72,14 @@ class GreenBubblesReader:
                     proc.kill()
                     raise AdapterUnavailable('structured reader timed out') from None
                 if code:
-                    if output[0].strip() == b'{"error":"source_access_denied"}':
-                        raise AdapterUnavailable('source_access_denied')
+                    try:
+                        failure = json.loads(output[0])
+                    except (ValueError, RecursionError):
+                        failure = None
+                    if isinstance(failure, dict):
+                        code = failure.get("error")
+                        if isinstance(code, str) and code in READER_ERROR_CODES:
+                            raise AdapterUnavailable(code)
                     raise AdapterUnavailable('structured reader query failed; no fallback attempted')
                 return json.loads(output[0])
         except (OSError, ValueError, RecursionError):
