@@ -26,3 +26,22 @@ as duplicates, one row was excluded by the non-text/truncation filter, and zero
 rows were inserted. The saved checkpoint stayed at page three. The test used a
 private temporary index that was removed after verification. This checks client
 restart with the Provider still running and covers the authorized shards only.
+
+## Current activity and a single-conversation inbox
+
+A selected technical group had a session timestamp eight days later than the
+latest message visible to the verified shards. A first-page messages.list
+request returned session_head_newer as well as partial_message_shards. A
+private pilot stored a checkpoint, scanned 12 historical messages locally,
+and produced five review candidates. All five stable references resolved.
+A second invocation inserted zero candidates. This measures replay and
+source resolution; it does not establish precision or complete new-message
+coverage.
+
+A public article was forwarded from native mobile WeChat to the account's
+File Transfer Assistant. The receiver displayed the article card and publisher;
+the already authorized Mac session record changed and matched the article title.
+A second delivery used the public URL copied from the article menu. The Mac
+session summary matched the complete URL, and replaying the card URL and link
+through a local URL-unique trial table created one article in total. The full
+message reader still reported partial coverage at that time.

@@ -49,6 +49,18 @@ class WorkerTest(unittest.TestCase):
                     self.assertEqual(code, 0)
                     open_adapter.assert_called_once_with(config)
 
+    def test_session_activity_compares_only_observed_times(self):
+        from unittest.mock import MagicMock
+        from wechat_provider.wechat_mcp_worker import session_head_is_newer
+        adapter = MagicMock()
+        tx = adapter._open.return_value.__enter__.return_value.transaction.return_value.__enter__.return_value
+        tx.query.return_value = [{"last_timestamp": 15}]
+        self.assertTrue(session_head_is_newer(adapter, "chat", []))
+        self.assertTrue(session_head_is_newer(adapter, "chat", [{"createdAtUnix": 12}]))
+        self.assertFalse(session_head_is_newer(adapter, "chat", [{"createdAtUnix": 15}]))
+        tx.query.return_value = []
+        self.assertFalse(session_head_is_newer(adapter, "chat", []))
+
     def test_cursor_binds_account_operation_chat_and_search(self):
         binding = ['source', 'messages.list', 'chat', None]
         cursor = encode_cursor(binding, [5, 'shard', 2])
