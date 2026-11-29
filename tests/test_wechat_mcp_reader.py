@@ -51,6 +51,7 @@ class WorkerTest(unittest.TestCase):
 
     def test_session_activity_compares_only_observed_times(self):
         from unittest.mock import MagicMock
+
         from wechat_provider.wechat_mcp_worker import session_head_is_newer
         adapter = MagicMock()
         tx = adapter._open.return_value.__enter__.return_value.transaction.return_value.__enter__.return_value
