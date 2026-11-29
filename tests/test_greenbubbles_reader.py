@@ -24,6 +24,23 @@ class ReaderTest(unittest.TestCase):
     def setUp(self):
         self.reader = GreenBubblesReader(sys.executable, 'fixture', 'synthetic-source', timeout=.1)
 
+    def test_page_latest_body_excludes_nontext_empty_and_truncated_rows(self):
+        data = envelope()
+        template = data['items'][0]
+        data['items'] = [
+            {**template, 'id': str(stamp), 'createdAtUnix': stamp, 'content': content,
+             'contentTruncated': truncated}
+            for stamp, content, truncated in [(400, {}, False), (300, {'Text': 'excerpt'}, True),
+                                               (200, {'Text': '  '}, False), (100, {'Text': 'text'}, False)]
+        ]
+        data['page']['returned'] = 4
+        with patch.object(self.reader, '_run', return_value=data):
+            page = self.reader.query('messages.list', 4, 'wxid_a')
+            self.assertEqual(page['page_latest_body_at'], page['messages'][0]['sent_at'])
+            data['items'].pop()
+            data['page']['returned'] = 3
+            self.assertIsNone(self.reader.query('messages.list', 3, 'wxid_a')['page_latest_body_at'])
+
     def test_status_does_not_execute_and_missing_config_stops(self):
         with patch('subprocess.Popen') as run:
             self.assertTrue(self.reader.status()['available'])

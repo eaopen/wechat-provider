@@ -49,6 +49,28 @@ class WorkerTest(unittest.TestCase):
                     self.assertEqual(code, 0)
                     open_adapter.assert_called_once_with(config)
 
+    def test_activity_token_is_source_bound_and_reads_session_metadata(self):
+        import hashlib
+        from unittest.mock import MagicMock
+
+        from wechat_provider.wechat_mcp_worker import session_activity_token
+
+        adapter = MagicMock()
+        adapter.inventory.account_id = 'fixture'
+        adapter.config.state_dir = Path('/fixture')
+        source = 'sha256:' + hashlib.sha256(
+            ('fixture' + str(adapter.config.state_dir.resolve())).encode()).hexdigest()
+        with self.assertRaises(ValueError):
+            session_activity_token(adapter, 'wrong', 'chat')
+        adapter._open.assert_not_called()
+        tx = adapter._open.return_value.__enter__.return_value.transaction.return_value.__enter__.return_value
+        tx.query.return_value = [{'last_timestamp': 1, 'last_msg_locald_id': 12, 'last_msg_type': 1}]
+        initial = session_activity_token(adapter, source, 'chat')
+        self.assertEqual(session_activity_token(adapter, source, 'chat'), initial)
+        tx.query.return_value[0]['last_msg_locald_id'] += 1
+        self.assertNotEqual(session_activity_token(adapter, source, 'chat'), initial)
+        self.assertTrue(all(c.args == ('session/session.db',) for c in adapter._open.call_args_list))
+
     def test_session_activity_compares_only_observed_times(self):
         from unittest.mock import MagicMock
 
@@ -98,6 +120,8 @@ class WorkerTest(unittest.TestCase):
             for i in range(1, 5):
                 db.execute('INSERT INTO Msg_test VALUES (?,?,1,1,10,?,0)', (i,i,'synthetic'))
             db.execute("INSERT INTO Name2Id VALUES ('sender')")
+            db.execute('INSERT INTO Name2Id VALUES (NULL)')
+            db.execute('UPDATE Msg_test SET real_sender_id=2 WHERE local_id=4')
             dbs[shard] = db
             self.addCleanup(db.close)
         class Reader:
@@ -109,16 +133,22 @@ class WorkerTest(unittest.TestCase):
                 return [dict(r) for r in dbs[self.shard].execute(sql, params).fetchall()]
         schemas = [types.SimpleNamespace(database_id=s,relative_path=s,
                     table=lambda _:types.SimpleNamespace(columns=[]),quote_table=lambda _: 'Msg_test') for s in dbs]
+        mapped_senders = {}
+        def add_sender(shard, row_id, username):
+            self.assertIsInstance(username, str)
+            self.assertTrue(username)
+            mapped_senders[shard, row_id] = username
         adapter = types.SimpleNamespace(inventory=types.SimpleNamespace(account_id='fixture'),
             config=types.SimpleNamespace(state_dir=Path('/synthetic')),
             conversations=lambda: [types.SimpleNamespace(conversation_id='chat'),
                                    types.SimpleNamespace(conversation_id='next-chat')],
             conversation=lambda _: types.SimpleNamespace(source_username='fixture'),
-            identities=types.SimpleNamespace(add_conversation=lambda *a:None,add_sender=lambda *a:None),
+            identities=types.SimpleNamespace(add_conversation=lambda *a:None,add_sender=add_sender),
             _message_tables=lambda _: [(s,'Msg_test') for s in schemas],_open=Reader)
         def decode(row, source, identities):
             return types.SimpleNamespace(utc_timestamp='valid',source_timestamp='10',
-                message_id=source.database_id+str(source.local_id),conversation_id='chat',sender_id='sender',
+                message_id=source.database_id+str(source.local_id),conversation_id='chat',
+                sender_id=mapped_senders.get((source.database_id, row['real_sender_id'])),
                 text='synthetic',parse_status='ok')
         modules={
             'wechat_bridge.adapters.messages': types.SimpleNamespace(decode_message=decode),
@@ -143,7 +173,8 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(final['items'],[])
             self.assertFalse(final['page']['hasMore'])
             matched=query(adapter,'messages.search',2,search='synthetic')
-            self.assertEqual(len(matched['items']),2)
+            self.assertEqual([(x['id'], x['sender']) for x in matched['items']],
+                             [('b4', ''), ('b3', 'sender')])
             matched_next=query(adapter,'messages.search',2,cursor=matched['page']['nextCursor'],search='synthetic')
             self.assertFalse({x['id'] for x in matched['items']} & {x['id'] for x in matched_next['items']})
             with self.assertRaises(ValueError):

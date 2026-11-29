@@ -22,6 +22,14 @@ class WechatMCPReader(GreenBubblesReader):
         result["available"] = result["installed"] and result["configured"]
         return result
 
+    def activity_token(self, chat_id):
+        result = self._run(['conversations', 'activity', '--profile', 'bound',
+                            '--conversation', chat_id, '--source-identity', self.source_identity])
+        mark = result.get('mark')
+        if not isinstance(mark, str) or len(mark) != 64 or any(c not in '0123456789abcdef' for c in mark):
+            raise ValueError('invalid activity marker')
+        return mark
+
     def _run(self, args, query=None):
         worker = str(Path(__file__).with_name("wechat_mcp_worker.py"))
         return super()._run([worker, "--state-dir", self.state_dir, *args], query)

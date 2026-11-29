@@ -164,11 +164,18 @@ class GreenBubblesReader:
             if operation == 'messages.list':
                 rows.reverse()
             key = {'conversations.list': 'chats', 'messages.list': 'messages', 'messages.search': 'matches'}[operation]
-            return {key: rows, 'chat_id': chat_id, 'source': 'structured_db',
+            result = {key: rows, 'chat_id': chat_id, 'source': 'structured_db',
                     'id_kind': 'stable_conversation_id', 'source_identity': self.source_identity,
                     'source_namespace': self.backend, 'source_mode': data['source']['mode'],
                     'live_read': False, 'complete': False,
                     'coverage_complete': consistency['coverageComplete'], 'consistency': consistency,
                     'warnings': data['warnings'], 'has_more': page['hasMore'], 'next_cursor': next_cursor}
+            if operation == 'messages.list':
+                result['page_latest_body_at'] = max(
+                    (row['sent_at'] for row in rows
+                     if row['text'] and row['text'].strip() and not row['truncated']),
+                    default=None,
+                )
+            return result
         except (KeyError, TypeError, ValueError, OverflowError, OSError, AttributeError):
             raise AdapterUnavailable('structured reader response rejected; identity/schema/range mismatch') from None
