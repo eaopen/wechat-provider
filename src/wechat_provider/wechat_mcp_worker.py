@@ -98,7 +98,10 @@ def query(adapter, operation, limit, conversation_id=None, cursor=None, search=N
                 if sender_ids:
                     for row in tx.query('SELECT rowid,user_name FROM Name2Id WHERE rowid IN ('+
                                         ','.join('?' for _ in sender_ids)+')', tuple(sender_ids), max_rows=cap):
-                        adapter.identities.add_sender(schema.database_id, row['rowid'], row['user_name'])
+                        username = row['user_name']
+                        if not isinstance(username, str) or not username:
+                            continue  # Keep the message readable with an unresolved sender.
+                        adapter.identities.add_sender(schema.database_id, row['rowid'], username)
                 observed = now_utc()
             for row in rows:
                 source = SourceRef(reader.db.account_id, schema.database_id, table,
@@ -130,6 +133,21 @@ def query(adapter, operation, limit, conversation_id=None, cursor=None, search=N
                     encode_cursor(binding, keys[limit-1]) if more else None)
 
 
+def session_activity_token(adapter, source_identity, conversation_id):
+    """Fingerprint the current session metadata without fetching message bodies."""
+    identity = 'sha256:' + hashlib.sha256(
+        (adapter.inventory.account_id + str(adapter.config.state_dir.resolve())).encode()).hexdigest()
+    if identity != source_identity:
+        raise ValueError('source binding mismatch')
+    username = adapter.conversation(conversation_id).source_username
+    with adapter._open('session/session.db') as reader, reader.transaction() as tx:
+        rows = tx.query('SELECT last_timestamp,last_msg_locald_id,last_msg_type FROM SessionTable '
+                        'WHERE username=? LIMIT 1', (username,), max_rows=1)
+    if len(rows) != 1:
+        raise ValueError('session metadata unavailable')
+    return hashlib.sha256(json.dumps(rows[0], sort_keys=True).encode()).hexdigest()
+
+
 def session_head_is_newer(adapter, conversation_id, items):
     # Only compare the first message page. Later pages are historical by design.
     relative = "session/session.db"
@@ -158,11 +176,12 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--state-dir', required=True)
     p.add_argument('resource', choices=['conversations', 'messages'])
-    p.add_argument('action', choices=['list', 'search'])
+    p.add_argument('action', choices=['list', 'search', 'activity'])
     p.add_argument('--profile', choices=['bound'], required=True)
     p.add_argument('--limit', type=int, default=10)
     p.add_argument('--conversation')
     p.add_argument('--cursor')
+    p.add_argument('--source-identity')
     p.add_argument('--json', action='store_true')
     p.add_argument('--query-stdin', action='store_true')
     args = p.parse_args()
@@ -179,7 +198,7 @@ def main():
         if not all((state / f).is_file() for f in ('config.json', 'keys.json', 'identity.json')):
             raise ValueError()
         operation = args.resource+'.'+args.action
-        if operation not in ('conversations.list', 'messages.list', 'messages.search'):
+        if operation not in ('conversations.list', 'messages.list', 'messages.search', 'conversations.activity'):
             raise ValueError()
         search = sys.stdin.read(16001) if args.query_stdin else None
         if operation == 'messages.search' and (not search or len(search.encode()) > 16000):
@@ -200,6 +219,11 @@ def main():
                 raise
             print(json.dumps({"error": error.code}))
             return 1
+        if operation == 'conversations.activity':
+            if not args.source_identity or not args.conversation:
+                raise ValueError()
+            print(json.dumps({'mark': session_activity_token(adapter, args.source_identity, args.conversation)}))
+            return 0
         result = query(adapter, operation, args.limit, args.conversation, args.cursor, search)
         if ADAPTER_VERSION == "wechat-4.2.1-270604-v4" and not adapter.coverage.ready:
             result["warnings"].append({"code": "partial_message_shards",
