@@ -158,6 +158,7 @@ def main():
         if ADAPTER_VERSION not in (
             'wechat-4.1.15-270102-270135-v2',
             'wechat-4.1.15-4.2.0-270102-270135-270350-v3',
+            'wechat-4.2.1-270604-v4',
         ) or not 1 <= args.limit <= 100:
             raise ValueError()
         state = Path(args.state_dir)
@@ -174,8 +175,22 @@ def main():
         import os
         with os.scandir(config.account_root / 'db_storage') as entries:
             next(entries, None)
-        adapter = open_adapter(config)
-        print(json.dumps(query(adapter, operation, args.limit, args.conversation, args.cursor, search)))
+        from wechat_bridge.core.errors import BridgeError
+        try:
+            if ADAPTER_VERSION == "wechat-4.2.1-270604-v4":
+                adapter = open_adapter(config, allow_missing_message_shards=True)
+            else:
+                adapter = open_adapter(config)
+        except BridgeError as error:
+            if error.code not in ("unsupported_build", "unsupported_schema", "key_coverage_incomplete"):
+                raise
+            print(json.dumps({"error": error.code}))
+            return 1
+        result = query(adapter, operation, args.limit, args.conversation, args.cursor, search)
+        if ADAPTER_VERSION == "wechat-4.2.1-270604-v4" and not adapter.coverage.ready:
+            result["warnings"].append({"code": "partial_message_shards",
+                                       "message": "Messages cover only verified local shards."})
+        print(json.dumps(result))
     except PermissionError:
         print('{"error":"source_access_denied"}')
         return 1

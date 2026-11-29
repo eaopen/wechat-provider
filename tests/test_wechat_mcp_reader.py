@@ -29,6 +29,7 @@ class WorkerTest(unittest.TestCase):
                 open_adapter = Mock(return_value=object())
                 load_config = Mock(return_value=config)
                 modules = {
+                    'wechat_bridge.core.errors': types.SimpleNamespace(BridgeError=RuntimeError),
                     'wechat_bridge.core.config': types.SimpleNamespace(load_config=load_config),
                     'wechat_bridge.adapters.wechat_4_1': types.SimpleNamespace(
                         open_adapter=open_adapter, ADAPTER_VERSION=version),
