@@ -41,6 +41,9 @@ class Store:
     def _initialize(self) -> None:
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
+            db.execute("""CREATE TABLE IF NOT EXISTS moments_cache (
+                account TEXT NOT NULL, post_id TEXT NOT NULL, observed INTEGER NOT NULL,
+                body TEXT NOT NULL, PRIMARY KEY(account,post_id))""")
             migrate_native_accounts = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_export_accounts'"
             ).fetchone() is None

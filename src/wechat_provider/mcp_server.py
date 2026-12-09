@@ -21,6 +21,12 @@ def service():
 
 
 @mcp.tool()
+def wechat_moments(mode: str, post_id: str | None = None, before: str | None = None) -> dict:
+    """List notices, sync_notices to reread notified posts, refresh one post, query cached, or review saved posts."""
+    return service().vault("moments", action_mode=mode, post_id=post_id, before=before)
+
+
+@mcp.tool()
 def wechat_status() -> dict:
     """Check adapter installation/readiness; does not claim the user is logged in."""
     return service().status()

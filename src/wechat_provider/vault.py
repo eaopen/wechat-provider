@@ -11,6 +11,9 @@ from .storage_inventory import StorageInventory
 
 
 def invoke(service, action, **kwargs):
+    if action == 'moments':
+        from .moments import read
+        return read(service, **kwargs)
     excerpt_dir = service.store.path.parent / 'vault-excerpts' / hashlib.sha256(
         service.account_key.encode()).hexdigest()[:16]
     if action == 'excerpt_locate':

@@ -93,7 +93,7 @@ wechat-provider serve
 - 当前的 `chat_id` 对应**界面显示名称**，不是微信不可变用户 ID。名称重复、模糊或群聊标题变化时可能选错对象；发给重要对象前要在界面核对。MVP 优先从文件传输助手/自己控制的测试对话进行人工验收。
 - RPA 的返回 `submitted` 仅表示底层 UI 自动化方法无异常返回，**不表示验证了正确接收方或对方已收到**。异常但可能已经点击发送的任务标为 `uncertain`，不会盲目重发。
 - 消息读取得自桌面 UI 可见范围，**不是全量历史**。获取 UI 消息后会索引文字；搜索只覆盖已读/导入的内容，结果带 `complete=false`。
-- 当前不做自动群发、自动回复、批量好友操作、朋友圈及密钥内存扫描。未经明确授权不要把聊天数据发送给远程模型。
+- 当前不做自动群发、自动回复、批量好友操作、朋友圈写入及密钥内存扫描。未经明确授权不要把聊天数据发送给远程模型。
 - 运行微信 UI RPA 需要本机登录、可交互图形桌面，以及当前微信版本的无障碍可访问性/屏幕状态。
 
 ## 离线 SQLite 导入（无密钥/无解密）
@@ -194,3 +194,11 @@ Provider 自有 SQLite（`messages.source = "native_share"` + 同库 `native_exp
   登录状态或权限。
 
 详情（限制、字段、错误码、身份规则、CLI/验收）：[微信合并转发 ZIP 原生导入](docs/NATIVE_EXPORT_IMPORT.md)。
+
+### 可选 Agent WeChat v4.2.0 朋友圈读取
+
+在 daemon 进程配置 WECHAT_PROVIDER_MOMENTS_URL（本机回环 HTTP 地址）、WECHAT_PROVIDER_MOMENTS_TOKEN（对应账号的 read 令牌）及 WECHAT_PROVIDER_ACCOUNT（上游账号 ID）。令牌由运行环境注入。所有上游请求均为 GET。Provider 在自己的 SQLite 中保存用户主动刷新的动态可见快照；未观察到的评论不作删除判断。已有数据库无需手动迁移。
+
+PC 资料库首页和 MCP 的 wechat_moments 共用一个 Provider。notices 列出通知，sync_notices 按一页通知重读相关原帖，refresh 按 post_id 主动读已知动态，review 分页复查已保存动态以补齐无通知互动，cached 查询最近一次成功快照。分页按当前模式返回的 next 传入 before；review 只覆盖已保存动态。仅在显式绑定同一账号时可离线查询缓存。上游令牌失效会阻止新读取，已保存的本机快照仍按原账号留存。source、snapshot_version 和 observed_ns 标记来源、返回格式和观察时间。feed 只列一页可见动态。
+
+在安装本项目依赖的环境运行 python scripts/check_moments.py。可再传入 Vault 编译后的 Rust 测试二进制，比较真实 MCP stdio 与 Tauri 查询命令的 JSON；该脚本使用临时数据库与合成 HTTP 源。
