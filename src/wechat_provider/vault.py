@@ -11,6 +11,12 @@ from .storage_inventory import StorageInventory
 
 
 def invoke(service, action, **kwargs):
+    if action == 'desktop_agent_wechat':
+        from .agent_chat import desktop_read
+        return desktop_read(service, **kwargs)
+    if action == 'agent_wechat':
+        from .agent_chat import read
+        return read(service, **kwargs)
     if action == 'moments':
         from .moments import read
         return read(service, **kwargs)

@@ -69,40 +69,50 @@ def json_object(pairs):
 
 
 class Reader:
-    def __init__(self, account):
+    def __init__(self, account, namespace="MOMENTS"):
+        self.namespace = namespace
         try:
-            url = urlsplit(os.environ.get("WECHAT_PROVIDER_MOMENTS_URL", ""))
+            url = urlsplit(os.environ.get(f"WECHAT_PROVIDER_{namespace}_URL", ""))
             self.host, self.port = url.hostname, url.port
         except ValueError:
-            raise ValueError("moments_endpoint_unconfigured") from None
+            raise ValueError(self.namespace.lower() + "_endpoint_unconfigured") from None
         if (url.scheme != "http" or url.hostname not in {"127.0.0.1", "::1"}
                 or url.username is not None or url.password is not None or url.path not in {"", "/"} or url.query or url.fragment):
-            raise ValueError("moments_endpoint_unconfigured")
-        self.token = os.environ.get("WECHAT_PROVIDER_MOMENTS_TOKEN")
+            raise ValueError(self.namespace.lower() + "_endpoint_unconfigured")
+        self.token = os.environ.get(f"WECHAT_PROVIDER_{namespace}_TOKEN")
         if not self.token or not re.fullmatch(r"[!-~]{1,4096}", self.token):
-            raise ValueError("moments_token_unconfigured")
+            raise ValueError(self.namespace.lower() + "_token_unconfigured")
         self.prefix = "/v1/accounts/" + quote(account, safe="") + "/"
 
     def get(self, route, params):
         conn = http.client.HTTPConnection(self.host, self.port, timeout=5)
         try:
             conn.request("GET", self.prefix + route + "?" + urlencode(params),
-                         headers={"Authorization": "Bearer " + self.token})
+                         headers={"Authorization": "Bearer " + self.token, "Accept": "application/json"})
             resp = conn.getresponse()
             if resp.status != 200:
-                raise ValueError("moments_upstream_" + str(resp.status))
+                if self.namespace == "CHAT":
+                    raw = resp.read(8193)
+                    if len(raw) <= 8192:
+                        try:
+                            code = json.loads(raw)["error"]["code"]
+                        except (ValueError, KeyError, TypeError):
+                            code = None
+                        if code == "event_cursor_expired":
+                            raise ValueError("event_cursor_expired")
+                raise ValueError(self.namespace.lower() + "_upstream_" + str(resp.status))
             length = resp.getheader("Content-Length")
             if length is not None:
                 require(re.fullmatch(r"[0-9]{1,6}", length) and int(length) <= 512000)
             raw = resp.read(512001)
             require(length is None or len(raw) == int(length))
             if len(raw) > 512000:
-                raise ValueError("moments_page_too_large")
+                raise ValueError(self.namespace.lower() + "_page_too_large")
             data = json.loads(raw, object_pairs_hook=json_object)
             require(isinstance(data, dict))
             return data
         except (OSError, http.client.HTTPException, UnicodeError, json.JSONDecodeError, RecursionError):
-            raise ValueError("moments_upstream_invalid_or_unavailable") from None
+            raise ValueError(self.namespace.lower() + "_upstream_invalid_or_unavailable") from None
         finally:
             conn.close()
 

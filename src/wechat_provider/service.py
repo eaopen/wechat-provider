@@ -336,6 +336,8 @@ class Service:
     native_export_save = save_native_export
 
     def list_chats(self, limit: int = 30, source: str = "desktop_ui", cursor: str | None = None) -> dict[str, Any]:
+        if source == "agent_wechat":
+            return self.vault("agent_wechat", mode="list_chats", limit=limit, cursor=cursor)
         if source == "structured_db":
             return self.reader.query("conversations.list", limit, cursor=cursor)
         if cursor is not None:
@@ -355,6 +357,8 @@ class Service:
                 "complete": False, "live_read": False}
 
     def get_messages(self, chat_id: str, limit: int = 50, source: str = "desktop_ui", cursor: str | None = None) -> dict[str, Any]:
+        if source == "agent_wechat":
+            return self.vault("agent_wechat", mode="get_messages", limit=limit, cursor=cursor, chat_id=chat_id)
         if source == "structured_db":
             return self.reader.query("messages.list", limit, chat_id, cursor)
         if cursor is not None:
