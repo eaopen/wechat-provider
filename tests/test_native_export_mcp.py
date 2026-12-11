@@ -26,6 +26,8 @@ from wechat_provider.store import Store
 
 TRANSCRIPT = "聊天记录.txt"
 EXPECTED_TOOLS = {
+    "wechat_moments",
+    "wechat_agent_chat",
     "wechat_storage_inventory",
     "wechat_status",
     "wechat_list_chats",
