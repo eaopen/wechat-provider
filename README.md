@@ -202,3 +202,11 @@ Provider 自有 SQLite（`messages.source = "native_share"` + 同库 `native_exp
 PC 资料库首页和 MCP 的 wechat_moments 共用一个 Provider。notices 列出通知，sync_notices 按一页通知重读相关原帖，refresh 按 post_id 主动读已知动态，review 分页复查已保存动态以补齐无通知互动，cached 查询最近一次成功快照。分页按当前模式返回的 next 传入 before；review 只覆盖已保存动态。仅在显式绑定同一账号时可离线查询缓存。上游令牌失效会阻止新读取，已保存的本机快照仍按原账号留存。source、snapshot_version 和 observed_ns 标记来源、返回格式和观察时间。feed 只列一页可见动态。
 
 在安装本项目依赖的环境运行 python scripts/check_moments.py。可再传入 Vault 编译后的 Rust 测试二进制，比较真实 MCP stdio 与 Tauri 查询命令的 JSON；该脚本使用临时数据库与合成 HTTP 源。
+
+### Agent WeChat 单会话读取与保存
+
+`wechat_agent_chat` 提供 `list_chats`、`get_messages`、`get_message`、`events`。每页最多 50 条，事件用 `after`，历史翻页用 `cursor`。Provider 进程须配置 `WECHAT_PROVIDER_CHAT_URL`（回环 HTTP）、`WECHAT_PROVIDER_CHAT_TOKEN`（只读）、`WECHAT_PROVIDER_CHAT_ACCOUNT`（等于 Provider 账号）、`WECHAT_PROVIDER_CHAT_THREAD` 和 `WECHAT_PROVIDER_CHAT_INSTANCE`。实例 ID 由配置者固定，替换或重置上游须换 ID。无法保证这一点时只启用读取。
+
+保存另需 `WECHAT_PROVIDER_CHAT_RETAIN` 的 JSON 数组精确匹配账号、实例、会话，例如 `["example","fixture-source","group"]`，并在 Vault 点“开启本会话保存与续读”。删除该配置并重新加载 Provider 即撤销保存资格。MCP 读取不会写入聊天索引。历史首页与事件页的可读文字按授权保存到 Provider 的既有明文 SQLite；点查与历史翻页只读。停止后旧文字仍在数据库内。普通本机索引的会话、历史和搜索入口均排除这些文字。保存不授权 AI 使用。
+
+`sourceGeneration` 与消息 `version` 表示读取时的资料指纹。绑定不变时按已保存事件游标续读。旧游标缺少绑定、实例或端点改变、锚点回退、游标过期，以及冲突、撤回或不能安全解释的事件都会提示并保留旧位置。上游未提供可独立验证的事件流实例 ID。
