@@ -4,7 +4,9 @@ import socket
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from importlib.util import find_spec
 from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
@@ -144,14 +146,14 @@ class AgentChatTest(unittest.TestCase):
 
         self.route("events?limit=50&after=7", {"items": [event("8")], "nextCursor": "8"})
         self.route("messages/new?", dict(self.msg, id="new"))
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute(
                 "CREATE TRIGGER reject_cursor BEFORE UPDATE ON import_cursors "
                 "BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
             )
         with self.assertRaises(sqlite3.IntegrityError):
             desktop("events", after="7")
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 1)
             self.assertEqual(
                 json.loads(db.execute("SELECT cursor FROM import_cursors").fetchone()[0])["cursor"],
@@ -169,7 +171,7 @@ class AgentChatTest(unittest.TestCase):
             desktop("events", after="7")
         self.route("events?limit=50&after=8", {"items": [event("9")], "nextCursor": "9"})
         self.assertEqual(desktop("events", after="8")["resumeEventCursor"], "9")
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 2)
 
     def test_events(self):
@@ -205,12 +207,7 @@ class AgentChatTest(unittest.TestCase):
         self.assertEqual((gap["state"], gap["after"]), ("gap", "7"))
         self.assertNotIn("nextEventCursor", gap)
 
-    def test_mcp_and_local_rpc_share_result(self):
-        from wechat_provider import mcp_server
-
-        self.route("messages/m?", self.msg)
-        with patch.object(mcp_server, "service", return_value=self.service):
-            expected = mcp_server.wechat_agent_chat("get_message", "group", "m")
+    def local_rpc_message(self):
         client, server = socket.socketpair()
         with client, server:
             send(
@@ -227,7 +224,23 @@ class AgentChatTest(unittest.TestCase):
                 },
             )
             handle(server, self.service)
-            self.assertEqual(receive(client), {"ok": True, "result": expected})
+            return receive(client)
+
+    @unittest.skipUnless(os.name == "posix", "Unix peer identity requires POSIX")
+    def test_local_rpc_matches_core_read(self):
+        self.route("messages/m?", self.msg)
+        expected = self.read("get_message", message_id="m")
+        self.assertEqual(self.local_rpc_message(), {"ok": True, "result": expected})
+
+    @unittest.skipUnless(os.name == "posix", "Unix peer identity requires POSIX")
+    @unittest.skipUnless(find_spec("mcp"), "MCP SDK is not installed in this environment")
+    def test_mcp_and_local_rpc_share_result(self):
+        from wechat_provider import mcp_server
+
+        self.route("messages/m?", self.msg)
+        with patch.object(mcp_server, "service", return_value=self.service):
+            expected = mcp_server.wechat_agent_chat("get_message", "group", "m")
+        self.assertEqual(self.local_rpc_message(), {"ok": True, "result": expected})
 
     def test_no_grant_or_wrong_thread_never_contacts_upstream(self):
         with self.assertRaises(ValueError):
@@ -316,7 +329,7 @@ class AgentChatTest(unittest.TestCase):
         self.assertEqual(row["sender_id"], "agent_wechat:fixture-source/example/member%2Fa")
         self.assertEqual(row["version"], "observed")
         self.assertEqual(desktop("events", after="8")["error"], "retention_disabled")
-        with sqlite3.connect(self.service.store.path) as db:
+        with closing(sqlite3.connect(self.service.store.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM import_cursors").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
         grant = ["example", "fixture-source", "group"]
@@ -370,7 +383,7 @@ class AgentChatTest(unittest.TestCase):
         self.route("messages/m?", self.msg)
         self.assertFalse(desktop("get_messages")["retention_enabled"])
         desktop("get_message", retain=True, message_id="m")
-        with sqlite3.connect(self.service.store.path) as db:
+        with closing(sqlite3.connect(self.service.store.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
         desktop("get_messages", retain=True)
         self.route("events?limit=50&after=8", {"error": {"code": "event_cursor_expired"}}, 410)
