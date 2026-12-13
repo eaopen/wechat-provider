@@ -11,6 +11,15 @@ from .storage_inventory import StorageInventory
 
 
 def invoke(service, action, **kwargs):
+    if action == 'desktop_agent_wechat':
+        from .agent_chat import desktop_read
+        return desktop_read(service, **kwargs)
+    if action == 'agent_wechat':
+        from .agent_chat import read
+        return read(service, **kwargs)
+    if action == 'moments':
+        from .moments import read
+        return read(service, **kwargs)
     excerpt_dir = service.store.path.parent / 'vault-excerpts' / hashlib.sha256(
         service.account_key.encode()).hexdigest()[:16]
     if action == 'excerpt_locate':

@@ -21,6 +21,20 @@ def service():
 
 
 @mcp.tool()
+def wechat_agent_chat(mode: str, chat_id: str | None = None, message_id: str | None = None,
+                      cursor: str | None = None, after: str | None = None, limit: int = 50) -> dict:
+    """Read authorized list_chats/get_messages/get_message/events. Use after only for events."""
+    return service().vault("agent_wechat", mode=mode, chat_id=chat_id, message_id=message_id,
+                          cursor=cursor, after=after, limit=limit)
+
+
+@mcp.tool()
+def wechat_moments(mode: str, post_id: str | None = None, before: str | None = None) -> dict:
+    """List notices, sync_notices to reread notified posts, refresh one post, query cached, or review saved posts."""
+    return service().vault("moments", action_mode=mode, post_id=post_id, before=before)
+
+
+@mcp.tool()
 def wechat_status() -> dict:
     """Check adapter installation/readiness; does not claim the user is logged in."""
     return service().status()
@@ -28,13 +42,13 @@ def wechat_status() -> dict:
 
 @mcp.tool()
 def wechat_list_chats(limit: int = 30, source: str = "desktop_ui", cursor: str | None = None) -> dict:
-    """List desktop_ui/local_index chats or structured_db stable IDs; cursor only for structured_db."""
+    """List desktop_ui/local_index chats or page stable structured_db/authorized agent_wechat chats."""
     return service().list_chats(limit, source, cursor)
 
 
 @mcp.tool()
 def wechat_get_messages(chat_id: str, limit: int = 50, source: str = "desktop_ui", cursor: str | None = None) -> dict:
-    """Read named desktop/index chats or a stable structured_db conversation ID. No automatic fallback across readers."""
+    """Read named desktop/index chats or a stable structured_db/authorized agent_wechat conversation ID. No automatic fallback across readers."""
     return service().get_messages(chat_id, limit, source, cursor)
 
 

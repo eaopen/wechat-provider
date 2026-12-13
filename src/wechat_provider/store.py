@@ -41,6 +41,9 @@ class Store:
     def _initialize(self) -> None:
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
+            db.execute("""CREATE TABLE IF NOT EXISTS moments_cache (
+                account TEXT NOT NULL, post_id TEXT NOT NULL, observed INTEGER NOT NULL,
+                body TEXT NOT NULL, PRIMARY KEY(account,post_id))""")
             migrate_native_accounts = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_export_accounts'"
             ).fetchone() is None
@@ -272,7 +275,7 @@ class Store:
                 "SUM(CASE WHEN m.source='native_share' THEN 1 ELSE 0 END) AS native_count "
                 "FROM messages m LEFT JOIN imported_conversations c "
                 "ON c.account_key=m.account_key AND c.chat_id=m.chat_id "
-                "WHERE m.account_key=? GROUP BY m.chat_id ORDER BY MAX(m.id) DESC LIMIT ?",
+                "WHERE m.account_key=? AND m.source<>'agent_wechat' GROUP BY m.chat_id ORDER BY MAX(m.id) DESC LIMIT ?",
                 (account_key, min(max(1, limit), 100)),
             ).fetchall()
             native_ids = [r['chat_id'] for r in rows if r['native_count'] == r['message_count']]
@@ -348,7 +351,7 @@ class Store:
         with self._connect() as db:
             rows = db.execute(
                 """SELECT chat_id, source_id, text, sender, sent_at, source, imported_at
-                   FROM messages WHERE account_key=? AND chat_id=?
+                   FROM messages WHERE account_key=? AND chat_id=? AND source<>'agent_wechat'
                    ORDER BY COALESCE(julianday(sent_at), julianday(imported_at)) DESC, id DESC LIMIT ?""",
                 (account_key, chat_id, min(max(1, limit), 200)),
             ).fetchall()
@@ -361,7 +364,7 @@ class Store:
         if not query:
             return []
         limit = min(max(1, limit), 100)
-        extra = " AND m.chat_id=?" if chat_id else ""
+        extra = " AND m.source<>'agent_wechat'" + (" AND m.chat_id=?" if chat_id else "")
         params: list[Any] = [account_key]
         if chat_id:
             params.append(chat_id)
